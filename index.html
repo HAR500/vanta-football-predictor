@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#07111f">
+  <meta name="description" content="VANTA Football Predictor — football analytics and probability estimates.">
+  <title>VANTA | Football Predictor</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#"><span class="mark">V</span><span>VANTA<small>FOOTBALL INTELLIGENCE</small></span></a>
+  <nav><a href="#analyzer">المحلل</a><a href="#method">المنهجية</a><a href="#about">عن المنصة</a></nav>
+  <button id="langBtn" class="ghost">EN</button>
+</header>
+<main>
+  <section class="hero">
+    <div class="eyebrow"><i></i> FOOTBALL ANALYTICS PLATFORM</div>
+    <h1>اقرأ المباراة<br><span>بالأرقام.</span></h1>
+    <p>منصة لتحليل احتمالات مباريات كرة القدم باستخدام النماذج الإحصائية. لا وعود بنتائج مضمونة؛ فقط تقديرات قابلة للاختبار.</p>
+    <a class="primary" href="#analyzer">ابدأ التحليل <b>←</b></a>
+    <div class="hero-stats"><div><strong>01</strong><small>أدخل بيانات المباراة</small></div><div><strong>02</strong><small>احسب الاحتمالات</small></div><div><strong>03</strong><small>راجع مستوى الثقة</small></div></div>
+  </section>
+  <section id="analyzer" class="panel">
+    <div class="section-head"><div><span class="eyebrow">MATCH LAB / 01</span><h2>محلل المباراة</h2></div><span class="live-dot">محرك محلي تجريبي</span></div>
+    <p class="muted">أدخل متوسط الأهداف المتوقعة لكل فريق (λ). في هذه النسخة التجريبية لا يتم جلب بيانات حية تلقائيًا.</p>
+    <div class="match-inputs">
+      <label><span>الفريق صاحب الأرض</span><input id="homeName" value="Home Team" maxlength="32"></label>
+      <div class="versus">VS</div>
+      <label><span>الفريق الضيف</span><input id="awayName" value="Away Team" maxlength="32"></label>
+    </div>
+    <div class="xg-inputs">
+      <label><span>الأهداف المتوقعة — صاحب الأرض (λ)</span><input id="homeXg" type="number" min="0.05" max="6" step="0.05" value="1.55"></label>
+      <label><span>الأهداف المتوقعة — الضيف (λ)</span><input id="awayXg" type="number" min="0.05" max="6" step="0.05" value="1.10"></label>
+    </div>
+    <button id="calculate" class="primary full">احسب الاحتمالات <b>↗</b></button>
+    <div id="error" class="error" role="alert"></div>
+    <div id="results" class="results hidden" aria-live="polite">
+      <div class="result-title"><div><span class="eyebrow">MODEL OUTPUT</span><h3>النتائج الاحتمالية</h3></div><span class="tag">Poisson</span></div>
+      <div class="outcomes">
+        <div><small id="homeLabel">صاحب الأرض</small><strong id="pHome">—</strong></div>
+        <div><small>تعادل</small><strong id="pDraw">—</strong></div>
+        <div><small id="awayLabel">الضيف</small><strong id="pAway">—</strong></div>
+      </div>
+      <div class="market-grid">
+        <div><small>أكثر من 2.5 هدف</small><strong id="over25">—</strong></div>
+        <div><small>أقل من 2.5 هدف</small><strong id="under25">—</strong></div>
+        <div><small>الفريقان يسجلان</small><strong id="bttsYes">—</strong></div>
+        <div><small>نتيجة دقيقة الأكثر احتمالًا</small><strong id="scoreline">—</strong></div>
+      </div>
+      <div id="threshold" class="threshold"></div>
+      <p class="fine">هذه الاحتمالات ناتجة عن مدخلات λ التي أدخلتها، وليست توقعات مبنية على بيانات الفرق الحية. لا تستخدمها كضمان أو توصية مراهنة.</p>
+    </div>
+  </section>
+  <section id="method" class="method">
+    <span class="eyebrow">METHODOLOGY / 02</span><h2>كيف يعمل VANTA؟</h2>
+    <div class="method-grid">
+      <article><b>01 / Poisson</b><h3>توزيع الأهداف</h3><p>يحوّل متوسط الأهداف المتوقعة إلى توزيع احتمالي للنتائج.</p></article>
+      <article><b>02 / Elo</b><h3>قوة الفريقين</h3><p>مرحلة مخطط لها لإضافة تقييم القوة النسبية بعد توفير بيانات موثوقة.</p></article>
+      <article><b>03 / Calibration</b><h3>معايرة الثقة</h3><p>لن تُعرض نسبة 90% كحقيقة قبل اختبار النموذج على بيانات تاريخية خارج عينة التدريب.</p></article>
+    </div>
+  </section>
+  <section id="about" class="notice"><b>تنبيه مهم</b><p>VANTA أداة تحليل إحصائي قيد التطوير. لا توجد نتائج مضمونة. الإصدار الحالي نموذج أولي محلي ولا يتصل بمزود بيانات أو قاعدة مستخدمين.</p></section>
+</main>
+<footer><span>VANTA © <span id="year"></span></span><span>DATA · MODEL · FOOTBALL</span></footer>
+<script src="app.js"></script>
+</body></html>

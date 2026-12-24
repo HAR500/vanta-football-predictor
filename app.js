@@ -24,3 +24,75 @@ $("calculate").addEventListener("click",()=>{
   $("results").classList.remove("hidden");
 });
 $("langBtn").addEventListener("click",()=>{alert("واجهة اللغة الإنجليزية قيد الإعداد في إصدار لاحق. / English UI is planned for a future release.")});
+// VANTA - تحميل مباريات اليوم
+$("loadMatches").addEventListener("click", async () => {
+  const button = $("loadMatches");
+  const status = $("matchesStatus");
+  const list = $("matchesList");
+
+  button.disabled = true;
+  status.textContent = "جاري تحميل المباريات...";
+  list.replaceChildren();
+
+  try {
+    const date = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Cairo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(new Date());
+
+    const response = await fetch(`/api/fixtures?date=${date}`);
+    if (!response.ok) throw new Error("فشل الاتصال بمصدر المباريات");
+
+    const data = await response.json();
+    if (data.errors && Object.keys(data.errors).length) {
+      throw new Error("مصدر البيانات أعاد خطأ");
+    }
+
+    const leagues = [39, 140, 78, 135, 61, 2, 3];
+    const matches = (data.response || []).filter(match =>
+      leagues.includes(match.league.id)
+    );
+
+    if (!matches.length) {
+      status.textContent = "لا توجد مباريات لهذه البطولات اليوم.";
+      return;
+    }
+
+    matches.forEach(match => {
+      const card = document.createElement("div");
+      card.className = "match-card";
+
+      const league = document.createElement("p");
+      league.textContent = match.league.name;
+
+      const teams = document.createElement("h3");
+      teams.textContent =
+        `${match.teams.home.name} × ${match.teams.away.name}`;
+
+      const info = document.createElement("p");
+      const time = new Date(match.fixture.date).toLocaleTimeString("ar-EG", {
+        timeZone: "Africa/Cairo",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+
+      const statusText = match.fixture.status.long;
+      const goals = match.goals.home === null
+        ? "لم تبدأ"
+        : `${match.goals.home} - ${match.goals.away}`;
+
+      info.textContent = `${time} | ${statusText} | ${goals}`;
+
+      card.append(league, teams, info);
+      list.append(card);
+    });
+
+    status.textContent = `تم تحميل ${matches.length} مباراة.`;
+  } catch (error) {
+    status.textContent = error.message || "حدث خطأ أثناء تحميل المباريات.";
+  } finally {
+    button.disabled = false;
+  }
+});

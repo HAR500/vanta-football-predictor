@@ -17,7 +17,7 @@ function pct(x) {
   return (x * 100).toFixed(1) + "%";
 }
 
-// حاسبة توقعات المباريات
+// حاسبة التوقعات اليدوية
 $("calculate").addEventListener("click", () => {
   const h = Number($("homeXg").value);
   const a = Number($("awayXg").value);
@@ -68,7 +68,7 @@ $("calculate").addEventListener("click", () => {
 
   $("threshold").textContent = top >= 0.90
     ? "يوجد سوق يتجاوز 90% حسابيًا؛ وهذا لا يضمن دقة التوقع."
-    : "لا يوجد اختيار يبلغ عتبة 90% في الأسواق المعروضة.";
+    : "لا يوجد اختيار يبلغ عتبة 90%.";
 
   $("results").classList.remove("hidden");
 });
@@ -78,7 +78,74 @@ $("langBtn").addEventListener("click", () => {
   alert("واجهة اللغة الإنجليزية قيد الإعداد.");
 });
 
-// تحميل مباريات اليوم من جميع البطولات
+// تحليل مباراة واحدة
+async function analyzeMatch(fixtureId, resultBox, button) {
+  button.disabled = true;
+  button.textContent = "جاري التحليل...";
+  resultBox.textContent = "جاري تحليل بيانات الفريقين...";
+
+  try {
+    const response = await fetch(
+      `/api/analyze?fixtureId=${encodeURIComponent(fixtureId)}`
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "تعذر تحليل المباراة.");
+    }
+
+    resultBox.replaceChildren();
+
+    const heading = document.createElement("h3");
+    heading.textContent = "نتيجة تحليل VANTA";
+
+    const form = document.createElement("p");
+    form.textContent =
+      `آخر المباريات: ${data.match.home} فاز ${data.recentForm.home.wins} مرات، ` +
+      `${data.match.away} فاز ${data.recentForm.away.wins} مرات.`;
+
+    const goals = document.createElement("p");
+    goals.textContent =
+      `الأهداف المتوقعة: ${data.expectedGoals.home} - ${data.expectedGoals.away}`;
+
+    const score = document.createElement("p");
+    score.textContent = `النتيجة المتوقعة: ${data.predictedScore}`;
+
+    const marketsTitle = document.createElement("h4");
+    marketsTitle.textContent = "احتمالات الأسواق";
+
+    const marketList = document.createElement("ul");
+
+    data.markets.forEach(market => {
+      const item = document.createElement("li");
+      item.textContent = `${market.name}: ${market.probability}%`;
+      marketList.append(item);
+    });
+
+    const qualified = document.createElement("p");
+    qualified.textContent = data.eligible90.length
+      ? "اختيارات تجاوزت 90% حسابيًا: " +
+        data.eligible90.map(item => item.name).join("، ")
+      : "لا يوجد اختيار تجاوز 90%.";
+
+    const note = document.createElement("small");
+    note.textContent = data.note;
+
+    resultBox.append(
+      heading, form, goals, score,
+      marketsTitle, marketList, qualified, note
+    );
+
+  } catch (error) {
+    resultBox.textContent = error.message || "حدث خطأ أثناء التحليل.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "حلّل المباراة";
+  }
+}
+
+// تحميل مباريات اليوم
 $("loadMatches").addEventListener("click", async () => {
   const button = $("loadMatches");
   const status = $("matchesStatus");
@@ -110,7 +177,7 @@ $("loadMatches").addEventListener("click", async () => {
 
     const matches = data.response || [];
 
-    if (matches.length === 0) {
+    if (!matches.length) {
       status.textContent = "لا توجد مباريات اليوم.";
       return;
     }
@@ -124,7 +191,7 @@ $("loadMatches").addEventListener("click", async () => {
 
       const teams = document.createElement("h3");
       teams.textContent =
-        match.teams.home.name + " × " + match.teams.away.name;
+        `${match.teams.home.name} × ${match.teams.away.name}`;
 
       const info = document.createElement("p");
 
@@ -136,17 +203,28 @@ $("loadMatches").addEventListener("click", async () => {
 
       const score = match.goals.home === null
         ? "لم تبدأ"
-        : match.goals.home + " - " + match.goals.away;
+        : `${match.goals.home} - ${match.goals.away}`;
 
       info.textContent =
-        time + " | " + match.fixture.status.long + " | " + score;
+        `${time} | ${match.fixture.status.long} | ${score}`;
 
-      card.append(league, teams, info);
+      const analyzeButton = document.createElement("button");
+      analyzeButton.className = "primary";
+      analyzeButton.textContent = "حلّل المباراة";
+
+      const resultBox = document.createElement("div");
+      resultBox.className = "analysis-result";
+
+      analyzeButton.addEventListener("click", () => {
+        analyzeMatch(match.fixture.id, resultBox, analyzeButton);
+      });
+
+      card.append(league, teams, info, analyzeButton, resultBox);
       list.append(card);
     });
 
     status.textContent =
-      "تم تحميل " + matches.length + " مباراة من جميع البطولات.";
+      `تم تحميل ${matches.length} مباراة من جميع البطولات.`;
 
   } catch (error) {
     status.textContent =

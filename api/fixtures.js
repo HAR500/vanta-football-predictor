@@ -34,21 +34,37 @@ module.exports = async (req, res) => {
 
     const data = await response.json();
 
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error: "Football API request failed",
-        details: data.errors
+    if (!response.ok || (
+      data.errors && Object.keys(data.errors).length > 0
+    )) {
+      console.error("Fixtures API error:", {
+        status: response.status,
+        errors: data.errors
+      });
+
+      return res.status(502).json({
+        error: "Football API request failed"
       });
     }
 
+    // عرض المباريات التي لم تبدأ فقط
+    const upcomingMatches = (data.response || []).filter(
+      match => match.fixture?.status?.short === "NS"
+    );
+
+    data.response = upcomingMatches;
+    data.results = upcomingMatches.length;
+
     res.setHeader(
       "Cache-Control",
-      "s-maxage=300, stale-while-revalidate=600"
+      "s-maxage=60, stale-while-revalidate=120"
     );
 
     return res.status(200).json(data);
 
   } catch (error) {
+    console.error("Fixtures error:", error.message);
+
     return res.status(500).json({
       error: "Connection failed"
     });

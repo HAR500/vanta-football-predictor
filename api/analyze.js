@@ -16,19 +16,12 @@ async function footballRequest(path, apiKey) {
     headers: { "x-apisports-key": apiKey }
   });
 
-  let data;
+  const data = await response.json();
 
-  try {
-    data = await response.json();
-  } catch {
-    console.error("Football API invalid JSON:", response.status);
-    throw new Error("Football API returned invalid response");
-  }
-
-  const hasErrors =
-    data.errors && Object.keys(data.errors).length > 0;
-
-  if (!response.ok || hasErrors) {
+  if (
+    !response.ok ||
+    (data.errors && Object.keys(data.errors).length > 0)
+  ) {
     console.error("Football API diagnostic:", {
       status: response.status,
       errors: data.errors,
@@ -41,6 +34,21 @@ async function footballRequest(path, apiKey) {
   return data;
 }
 
+function numberValue(value) {
+  if (value === null || value === undefined) return null;
+
+  const parsed = Number.parseFloat(
+    String(value).replace("%", "")
+  );
+
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function percentValue(value) {
+  const parsed = numberValue(value);
+  return parsed === null ? null : parsed;
+}
+
 function factorial(n) {
   let result = 1;
   for (let i = 2; i <= n; i++) result *= i;
@@ -51,190 +59,68 @@ function poisson(k, lambda) {
   return Math.exp(-lambda) * Math.pow(lambda, k) / factorial(k);
 }
 
-function average(values) {
-  if (!values.length) return 0;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
-
-function dateString(date) {
-  return date.toISOString().slice(0, 10);
-}
-
-// اختيار أحدث خمس مباريات مكتملة دون استخدام last
-function getTeamStats(fixtures, teamId) {
-  const completedStatuses = ["FT", "AET", "PEN"];
-
-  const recentFixtures = fixtures
-    .filter(item =>
-      item.fixture &&
-      completedStatuses.includes(item.fixture.status?.short) &&
-      item.goals?.home !== null &&
-      item.goals?.away !== null &&
-      Number(item.fixture.id) > 0
-    )
-    .sort((a, b) =>
-      new Date(b.fixture.date) - new Date(a.fixture.date)
-    )
-    .slice(0, 5);
-
-  const scored = [];
-  const conceded = [];
-  const form = [];
-
-  for (const item of recentFixtures) {
-    const isHome =
-      Number(item.teams.home.id) === Number(teamId);
-
-    const teamGoals = Number(
-      isHome ? item.goals.home : item.goals.away
-    );
-
-    const opponentGoals = Number(
-      isHome ? item.goals.away : item.goals.home
-    );
-
-    scored.push(teamGoals);
-    conceded.push(opponentGoals);
-
-    if (teamGoals > opponentGoals) form.push("W");
-    else if (teamGoals === opponentGoals) form.push("D");
-    else form.push("L");
-  }
-
-  return {
-    played: scored.length,
-    scored: average(scored),
-    conceded: average(conceded),
-    form
-  };
-}
-
-// جلب سجل الفريق باستخدام الموسم والفترة الزمنية
-async function getRecentTeamFixtures(teamId, season, matchDate, apiKey) {
-  const endDate = new Date(`${matchDate}T23:59:59Z`);
-
-  const startDate = new Date(endDate);
-  startDate.setUTCDate(startDate.getUTCDate() - 365);
-
-  const from = dateString(startDate);
-  const to = dateString(endDate);
-
-  const path =
-    `/fixtures?team=${teamId}` +
-    `&season=${season}` +
-    `&from=${from}` +
-    `&to=${to}` +
-    `&timezone=${TIMEZONE}`;
-
-  const data = await footballRequest(path, apiKey);
-
-  return data.response || [];
-}
-
-function calculate(homeLambda, awayLambda) {
+function calculateGoals(homeGoals, awayGoals) {
   const maxGoals = 10;
-  const homeProbabilities = [];
-  const awayProbabilities = [];
-
-  for (let i = 0; i <= maxGoals; i++) {
-    homeProbabilities.push(poisson(i, homeLambda));
-    awayProbabilities.push(poisson(i, awayLambda));
-  }
-
-  let homeWin = 0;
-  let draw = 0;
-  let awayWin = 0;
   let over25 = 0;
   let bttsYes = 0;
-
-  let bestScore = {
-    home: 0,
-    away: 0,
-    probability: 0
-  };
+  let best = { home: 0, away: 0, probability: 0 };
 
   for (let h = 0; h <= maxGoals; h++) {
     for (let a = 0; a <= maxGoals; a++) {
       const probability =
-        homeProbabilities[h] * awayProbabilities[a];
-
-      if (h > a) homeWin += probability;
-      else if (h === a) draw += probability;
-      else awayWin += probability;
+        poisson(h, homeGoals) * poisson(a, awayGoals);
 
       if (h + a > 2) over25 += probability;
       if (h > 0 && a > 0) bttsYes += probability;
 
-      if (probability > bestScore.probability) {
-        bestScore = {
-          home: h,
-          away: a,
-          probability
-        };
+      if (probability > best.probability) {
+        best = { home: h, away: a, probability };
       }
     }
   }
 
   return {
-    homeWin,
-    draw,
-    awayWin,
     over25,
     under25: 1 - over25,
     bttsYes,
     bttsNo: 1 - bttsYes,
-    bestScore
+    best
   };
 }
 
-function percent(value) {
-  return Number((value * 100).toFixed(1));
+function pct(value) {
+  return value === null ? null : Number(value.toFixed(1));
 }
 
-async function explainWithGemini(
-  apiKey,
-  match,
-  stats,
-  expectedGoals,
-  markets
-) {
+async function explainWithGemini(apiKey, match, prediction) {
   const prompt = `
-أنت محلل كرة قدم. اكتب تحليلًا عربيًا واضحًا للمباراة التالية.
+أنت محلل كرة قدم. اشرح التوقع التالي باللغة العربية الواضحة.
 
 المباراة: ${match.home} ضد ${match.away}
 البطولة: ${match.league}
 
-${match.home}:
-عدد المباريات: ${stats.home.played}
-متوسط الأهداف المسجلة: ${stats.home.scored.toFixed(2)}
-متوسط الأهداف المستقبلة: ${stats.home.conceded.toFixed(2)}
-آخر النتائج: ${stats.home.form.join(" - ")}
+الفائز المتوقع حسب مصدر البيانات:
+${prediction.winner || "غير محدد"}
 
-${match.away}:
-عدد المباريات: ${stats.away.played}
-متوسط الأهداف المسجلة: ${stats.away.scored.toFixed(2)}
-متوسط الأهداف المستقبلة: ${stats.away.conceded.toFixed(2)}
-آخر النتائج: ${stats.away.form.join(" - ")}
+نصيحة نموذج البيانات:
+${prediction.advice || "غير متاحة"}
 
-الأهداف المتوقعة حسابيًا:
-${match.home}: ${expectedGoals.home}
-${match.away}: ${expectedGoals.away}
+احتمالات المباراة:
+فوز صاحب الأرض: ${prediction.homeWin}%
+التعادل: ${prediction.draw}%
+فوز الضيف: ${prediction.awayWin}%
 
-الاحتمالات:
-فوز صاحب الأرض: ${percent(markets.homeWin)}%
-التعادل: ${percent(markets.draw)}%
-فوز الضيف: ${percent(markets.awayWin)}%
-أكثر من 2.5 هدف: ${percent(markets.over25)}%
-تسجيل الفريقين: ${percent(markets.bttsYes)}%
+الأهداف المتوقعة:
+صاحب الأرض: ${prediction.homeGoals}
+الضيف: ${prediction.awayGoals}
 
-اشرح مستوى الفريقين ونقاط القوة والضعف الظاهرة في البيانات.
-اشرح الاحتمالات بلغة بسيطة.
-لا تخترع إصابات أو تشكيلات أو إحصائيات غير متاحة.
-وضح أن التوقع احتمالي وليس ضمانًا للنتيجة.
+المقارنة الإحصائية المتاحة:
+${JSON.stringify(prediction.comparison || {})}
+
+اشرح معنى التوقع والاحتمالات.
+اذكر العوامل التي تظهر في البيانات فقط.
+لا تخترع إصابات أو تشكيلات أو نتائج سابقة.
+لا تعتبر التوقع ضمانًا للنتيجة.
 لا تقدم توصية مراهنات أو ضمان ربح.
 `;
 
@@ -247,9 +133,7 @@ ${match.away}: ${expectedGoals.away}
         "x-goog-api-key": apiKey
       },
       body: JSON.stringify({
-        contents: [
-          { parts: [{ text: prompt }] }
-        ],
+        contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: 0.2,
           maxOutputTokens: 1200
@@ -269,16 +153,14 @@ ${match.away}: ${expectedGoals.away}
     throw new Error("Gemini request failed");
   }
 
-  const explanation = data.candidates?.[0]?.content?.parts
+  const text = data.candidates?.[0]?.content?.parts
     ?.map(part => part.text || "")
     .join("\n")
     .trim();
 
-  if (!explanation) {
-    throw new Error("Gemini returned empty explanation");
-  }
+  if (!text) throw new Error("Empty Gemini response");
 
-  return explanation;
+  return text;
 }
 
 module.exports = async (req, res) => {
@@ -296,11 +178,7 @@ module.exports = async (req, res) => {
   const geminiKey = process.env.GEMINI_API_KEY;
 
   if (!footballKey) {
-    return sendError(
-      res,
-      500,
-      "API_FOOTBALL_KEY is not configured"
-    );
+    return sendError(res, 500, "API_FOOTBALL_KEY is not configured");
   }
 
   try {
@@ -309,15 +187,15 @@ module.exports = async (req, res) => {
       footballKey
     );
 
-    const fixtureItem = fixtureData.response?.[0];
+    const item = fixtureData.response?.[0];
 
-    if (!fixtureItem) {
+    if (!item) {
       return sendError(res, 404, "Match not found");
     }
 
-    const fixture = fixtureItem.fixture;
-    const teams = fixtureItem.teams;
-    const league = fixtureItem.league;
+    const fixture = item.fixture;
+    const teams = item.teams;
+    const league = item.league;
 
     if (fixture.status.short !== "NS") {
       return sendError(
@@ -327,77 +205,60 @@ module.exports = async (req, res) => {
       );
     }
 
-    const matchDate = fixture.date.slice(0, 10);
-    const season = Number(
-      league.season || new Date(fixture.date).getUTCFullYear()
+    const predictionData = await footballRequest(
+      `/predictions?fixture=${fixtureId}`,
+      footballKey
     );
 
-    if (!Number.isInteger(season) || season < 1900) {
-      return sendError(res, 422, "Invalid competition season");
-    }
+    const predictionItem = predictionData.response?.[0];
 
-    const [homeHistory, awayHistory] = await Promise.all([
-      getRecentTeamFixtures(
-        teams.home.id,
-        season,
-        matchDate,
-        footballKey
-      ),
-      getRecentTeamFixtures(
-        teams.away.id,
-        season,
-        matchDate,
-        footballKey
-      )
-    ]);
-
-    const homeStats = getTeamStats(
-      homeHistory,
-      teams.home.id
-    );
-
-    const awayStats = getTeamStats(
-      awayHistory,
-      teams.away.id
-    );
-
-    if (homeStats.played < 3 || awayStats.played < 3) {
+    if (!predictionItem?.predictions) {
       return sendError(
         res,
         422,
-        "Not enough recent match data",
-        "At least 3 completed matches are required for each team."
+        "Prediction data is not available for this match"
       );
     }
 
-    const homeLambda = clamp(
-      (homeStats.scored + awayStats.conceded) / 2,
-      0.15,
-      4.5
-    );
+    const p = predictionItem.predictions;
 
-    const awayLambda = clamp(
-      (awayStats.scored + homeStats.conceded) / 2,
-      0.15,
-      4.5
-    );
+    const homeWin = numberValue(p.percent?.home);
+    const draw = numberValue(p.percent?.draw);
+    const awayWin = numberValue(p.percent?.away);
 
-    const probabilities = calculate(
-      homeLambda,
-      awayLambda
+    const homeGoals = numberValue(p.goals?.home);
+    const awayGoals = numberValue(p.goals?.away);
+
+    if (
+      homeWin === null ||
+      draw === null ||
+      awayWin === null ||
+      homeGoals === null ||
+      awayGoals === null
+    ) {
+      return sendError(
+        res,
+        422,
+        "Prediction data is incomplete for this match"
+      );
+    }
+
+    const goalMarkets = calculateGoals(
+      homeGoals,
+      awayGoals
     );
 
     const markets = {
-      homeWin: probabilities.homeWin,
-      draw: probabilities.draw,
-      awayWin: probabilities.awayWin,
-      over25: probabilities.over25,
-      under25: probabilities.under25,
-      bttsYes: probabilities.bttsYes,
-      bttsNo: probabilities.bttsNo
+      homeWin: homeWin,
+      draw: draw,
+      awayWin: awayWin,
+      over25: goalMarkets.over25 * 100,
+      under25: goalMarkets.under25 * 100,
+      bttsYes: goalMarkets.bttsYes * 100,
+      bttsNo: goalMarkets.bttsNo * 100
     };
 
-    const marketLabels = {
+    const labels = {
       homeWin: `فوز ${teams.home.name}`,
       draw: "التعادل",
       awayWin: `فوز ${teams.away.name}`,
@@ -408,11 +269,11 @@ module.exports = async (req, res) => {
     };
 
     const eligible90 = Object.entries(markets)
-      .filter(([, probability]) => probability >= 0.90)
-      .map(([key, probability]) => ({
+      .filter(([, value]) => value >= 90)
+      .map(([key, value]) => ({
         market: key,
-        label: marketLabels[key],
-        probability: percent(probability)
+        label: labels[key],
+        probability: pct(value)
       }));
 
     const match = {
@@ -425,17 +286,11 @@ module.exports = async (req, res) => {
       timezone: TIMEZONE
     };
 
-    const stats = {
-      home: homeStats,
-      away: awayStats
-    };
+    let explanation =
+      "التوقع مقدم من نموذج API-Football. " +
+      "احتمالات الأهداف الإضافية محسوبة إحصائيًا من متوسط الأهداف المتوقعة. " +
+      "هذه تقديرات وليست ضمانًا للنتيجة.";
 
-    const expectedGoals = {
-      home: Number(homeLambda.toFixed(2)),
-      away: Number(awayLambda.toFixed(2))
-    };
-
-    let explanation;
     let aiStatus = "fallback";
 
     if (geminiKey) {
@@ -443,25 +298,22 @@ module.exports = async (req, res) => {
         explanation = await explainWithGemini(
           geminiKey,
           match,
-          stats,
-          expectedGoals,
-          markets
+          {
+            winner: p.winner?.name,
+            advice: p.advice,
+            homeWin,
+            draw,
+            awayWin,
+            homeGoals,
+            awayGoals,
+            comparison: predictionItem.comparison
+          }
         );
 
         aiStatus = "success";
       } catch (error) {
         console.error("Gemini analysis failed:", error.message);
       }
-    } else {
-      console.warn("GEMINI_API_KEY is not configured");
-    }
-
-    if (!explanation) {
-      explanation =
-        "تم إنشاء التوقع باستخدام نموذج إحصائي يعتمد على " +
-        "متوسط الأهداف المسجلة والمستقبلة في آخر المباريات المتاحة. " +
-        "لم يتم الحصول على شرح الذكاء الاصطناعي في هذه المحاولة. " +
-        "الاحتمالات تقديرية ولا تضمن نتيجة المباراة.";
     }
 
     return res.status(200).json({
@@ -469,47 +321,50 @@ module.exports = async (req, res) => {
       match,
       recentForm: {
         home: {
-          played: homeStats.played,
-          form: homeStats.form,
-          goalsScoredAverage: Number(homeStats.scored.toFixed(2)),
-          goalsConcededAverage: Number(homeStats.conceded.toFixed(2))
+          played: 0,
+          form: [],
+          goalsScoredAverage: null,
+          goalsConcededAverage: null
         },
         away: {
-          played: awayStats.played,
-          form: awayStats.form,
-          goalsScoredAverage: Number(awayStats.scored.toFixed(2)),
-          goalsConcededAverage: Number(awayStats.conceded.toFixed(2))
+          played: 0,
+          form: [],
+          goalsScoredAverage: null,
+          goalsConcededAverage: null
         }
       },
-      expectedGoals,
+      expectedGoals: {
+        home: homeGoals,
+        away: awayGoals
+      },
       predictedScore: {
-        home: probabilities.bestScore.home,
-        away: probabilities.bestScore.away,
-        probability: percent(probabilities.bestScore.probability)
+        home: goalMarkets.best.home,
+        away: goalMarkets.best.away,
+        probability: pct(goalMarkets.best.probability * 100)
       },
       markets: {
-        homeWin: percent(markets.homeWin),
-        draw: percent(markets.draw),
-        awayWin: percent(markets.awayWin),
-        over25: percent(markets.over25),
-        under25: percent(markets.under25),
-        bttsYes: percent(markets.bttsYes),
-        bttsNo: percent(markets.bttsNo)
+        homeWin: pct(homeWin),
+        draw: pct(draw),
+        awayWin: pct(awayWin),
+        over25: pct(goalMarkets.over25 * 100),
+        under25: pct(goalMarkets.under25 * 100),
+        bttsYes: pct(goalMarkets.bttsYes * 100),
+        bttsNo: pct(goalMarkets.bttsNo * 100)
       },
       eligible90,
       explanation,
       aiStatus,
-      dataSource: "API-Football",
+      dataSource: "API-Football Predictions",
       model: GEMINI_MODEL,
       updatedAt: new Date().toISOString(),
       note:
-        "التوقعات احتمالية وليست ضمانًا للنتيجة. " +
+        "احتمالات الفوز من API-Football. " +
+        "احتمالات الأهداف محسوبة بنموذج بواسون من الأهداف المتوقعة. " +
         "حد 90% معيار تصفية وليس دقة مضمونة."
     });
 
   } catch (error) {
     console.error("Analysis error:", error.message);
-
     return sendError(res, 500, "Analysis failed");
   }
 };
